@@ -7,6 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2024-01-XX  
+
+### Added - Phase 5: Monitoring & Observability
+
+#### Comprehensive Instrumentation
+- Full ActiveSupport::Notifications integration
+- 15+ instrumentation events for all key operations
+- Event subscription helpers and convenience methods
+- LogSubscriber for automatic Rails logging
+- Custom event payloads with metadata
+
+#### Metrics Collection System  
+- Real-time metrics tracking for all operations
+- Counter, gauge, and timing metric types
+- Tag-based metric organization
+- Metric aggregation and summarization
+- Export formats: JSON, Prometheus, CSV
+- Configurable metric retention
+- Memory-efficient storage with automatic cleanup
+
+#### Structured Logging
+- JSON-formatted structured logging
+- Pretty formatting for development
+- Contextual logging with metadata
+- Specialized loggers:
+  - NotificationLogger for delivery events
+  - PerformanceLogger for timing data
+  - ErrorLogger with exception tracking
+- Request ID and thread tracking
+- Log level management and silencing
+
+#### Performance Monitoring
+- Operation tracking with timing
+- Memory usage monitoring
+- Slow operation detection
+- Stage-based timing for complex operations
+- Throughput calculations
+- Performance thresholds and alerts
+- Historical performance data
+
+#### Health Check System
+- Comprehensive health checks:
+  - Database connectivity
+  - Cache availability
+  - Queue depths
+  - Circuit breaker states
+  - External service connectivity
+  - Disk space
+  - Memory usage
+  - Recent failure rates
+- Custom health check registration
+- Health status levels: healthy, degraded, unhealthy, critical
+- Rack middleware for health endpoints
+- JSON health status responses
+
+#### Monitoring Features
+- Real-time dashboard data
+- Success rate calculations
+- Channel-specific metrics
+- Error rate tracking
+- Circuit breaker monitoring
+- Queue depth monitoring
+- Resource usage tracking
+
+### Enhanced
+- Delivery jobs now include performance tracking
+- Templates include rendering performance metrics
+- Webhooks include processing time tracking
+- All adapters report detailed metrics
+
 ## [0.4.0] - 2024-01-XX
 
 ### Added - Phase 4: Advanced Template System
@@ -282,7 +352,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Circuit breaker pattern ready
 - Memory-efficient rate limiting
 
-[Unreleased]: https://github.com/yourusername/solid_notify/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/yourusername/solid_notify/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/yourusername/solid_notify/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/yourusername/solid_notify/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yourusername/solid_notify/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yourusername/solid_notify/compare/v0.1.0...v0.2.0

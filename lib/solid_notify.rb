@@ -20,6 +20,11 @@ require_relative "solid_notify/dead_letter_job"
 require_relative "solid_notify/template_resolver"
 require_relative "solid_notify/template_loader"
 require_relative "solid_notify/template_preview"
+require_relative "solid_notify/instrumentation"
+require_relative "solid_notify/metrics"
+require_relative "solid_notify/logger"
+require_relative "solid_notify/performance_monitor"
+require_relative "solid_notify/health_check"
 require_relative "solid_notify/adapters/base"
 require_relative "solid_notify/engine" if defined?(Rails::Engine)
 

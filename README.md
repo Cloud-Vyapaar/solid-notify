@@ -671,6 +671,190 @@ loader = SolidNotify::TelegramTemplateLoader.new
 message = loader.load("notification", data, parse_mode: "Markdown")
 ```
 
+## Monitoring & Observability
+
+### ActiveSupport::Notifications Events
+
+Subscribe to notification events for monitoring:
+
+```ruby
+# Subscribe to all SolidNotify events
+SolidNotify::Instrumentation.subscribe_to_all do |event|
+  puts "Event: #{event.name}, Duration: #{event.duration}ms"
+  puts "Payload: #{event.payload}"
+end
+
+# Subscribe to specific events
+ActiveSupport::Notifications.subscribe("delivered.solid_notify") do |*args|
+  event = ActiveSupport::Notifications::Event.new(*args)
+  Rails.logger.info "Notification delivered in #{event.duration}ms"
+end
+```
+
+Available events:
+- `deliver.solid_notify` - Delivery attempt
+- `delivered.solid_notify` - Successful delivery
+- `failure.solid_notify` - Delivery failure
+- `retry.solid_notify` - Retry scheduled
+- `dead_letter.solid_notify` - Sent to dead letter queue
+- `circuit_breaker.solid_notify` - Circuit breaker state change
+- `webhook.solid_notify` - Webhook received
+- `template_render.solid_notify` - Template rendered
+- `slow_delivery.solid_notify` - Slow delivery detected
+
+### Metrics Collection
+
+```ruby
+# Access metrics instance
+metrics = SolidNotify::Metrics.instance
+
+# Get summary of all metrics
+summary = metrics.summary
+puts summary[:totals][:success_rate]
+puts summary[:by_channel]
+puts summary[:performance]
+
+# Export metrics
+metrics.export(format: :json)
+metrics.export(format: :prometheus)
+metrics.export(format: :csv)
+
+# Reset metrics
+metrics.reset(:notifications_sent)
+metrics.reset # Reset all
+```
+
+### Structured Logging
+
+```ruby
+# Configure structured logging
+SolidNotify.logger = SolidNotify::Logger.new(
+  logger: Rails.logger,
+  formatter: SolidNotify::Logger::StructuredFormatter.new
+)
+
+# Use specialized loggers
+SolidNotify.notification_logger.log_delivery(
+  notification,
+  event: :success,
+  duration_ms: 150
+)
+
+SolidNotify.performance_logger.log_timing(
+  :delivery,
+  duration_ms: 5200,
+  channel: "email"
+)
+
+SolidNotify.error_logger.log_exception(
+  exception,
+  context: { notification_id: 123 }
+)
+
+# Log with context
+SolidNotify.logger.with_context(user_id: 123) do
+  SolidNotify.logger.info("Processing notification")
+end
+```
+
+### Performance Monitoring
+
+```ruby
+# Track custom operations
+monitor = SolidNotify::PerformanceMonitor.instance
+
+result = monitor.track("custom_operation") do
+  # Your code here
+end
+
+# Get performance report
+report = monitor.report
+puts report[:slowest_operations]
+puts report[:throughput]
+puts report[:memory]
+
+# Find slow operations
+slow_ops = monitor.slow_operations(threshold_multiplier: 1.5)
+```
+
+### Health Checks
+
+```ruby
+# Run health checks
+health = SolidNotify::HealthCheck.new
+summary = health.run
+
+puts summary[:status]     # :healthy, :degraded, :unhealthy, :critical
+puts summary[:checks]      # Individual check results
+puts health.healthy?       # true/false
+
+# Add custom health checks
+health.register(:custom_check) do
+  if some_condition_met?
+    { status: :healthy, message: "Custom check passed" }
+  else
+    { status: :unhealthy, message: "Custom check failed" }
+  end
+end
+
+# Add health check endpoint to Rails
+# In config/application.rb:
+config.middleware.use SolidNotify::HealthCheckMiddleware, path: "/health"
+# Access at: GET /health
+```
+
+### Monitoring Configuration
+
+```ruby
+SolidNotify.configure do |config|
+  # Set slow delivery threshold (ms)
+  config.slow_delivery_threshold = 5000
+  
+  # Configure metrics
+  config.metrics_enabled = true
+  config.metrics_retention = 1.hour
+  
+  # Configure logging
+  config.log_level = :info
+  config.log_format = :json # or :pretty
+  
+  # Health check settings
+  config.health_check_enabled = true
+end
+```
+
+### Dashboard Example
+
+```ruby
+# Simple metrics dashboard
+class SolidNotifyDashboard
+  def self.render
+    metrics = SolidNotify::Metrics.instance.summary
+    health = SolidNotify::HealthCheck.new.run
+    performance = SolidNotify::PerformanceMonitor.instance.report
+    
+    {
+      overview: {
+        health_status: health[:status],
+        success_rate: metrics[:totals][:success_rate],
+        total_sent: metrics[:totals][:sent],
+        total_failed: metrics[:totals][:failed]
+      },
+      channels: metrics[:by_channel],
+      performance: {
+        avg_delivery_time: performance[:operations][:delivery][:avg_duration],
+        slow_operations: performance[:slowest_operations].first(5)
+      },
+      issues: {
+        open_circuit_breakers: metrics[:circuit_breakers][:current_open],
+        dead_letter_count: metrics[:totals][:dead_letter],
+        recent_errors: metrics[:errors][:total]
+      }
+    }
+  end
+end
+```
+
 ## Development
 
 After checking out the repo, run `bin/setup` to install dependencies. Then, run `rake spec` to run the tests.
