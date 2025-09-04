@@ -2,37 +2,136 @@
 
 module SolidNotify
   class NotificationDeliveryJob < ActiveJob::Base
-    queue_as :notifications
+    queue_as do
+      notification = Notification.find_by(id: arguments.first)
+      notification&.priority == "high" ? :high_priority_notifications : :notifications
+    end
 
-    retry_on StandardError, wait: :exponentially_longer, attempts: 5 do |job, error|
+    # Custom retry with exponential backoff and jitter
+    retry_on StandardError, wait: :custom_wait_time, attempts: :max_retry_attempts do |job, error|
       notification = Notification.find(job.arguments.first)
-      notification.mark_as_failed!(
-        error_message: "Max retries exceeded: #{error.message}",
-        metadata: { job_id: job.job_id }
-      )
+      notification.increment!(:retry_count)
+      
+      # Check if we've hit the dead letter threshold
+      if notification.retry_count >= job.max_retry_attempts
+        job.send_to_dead_letter_queue(notification, error)
+      else
+        notification.update!(
+          status: "retry_scheduled",
+          metadata: notification.metadata.merge(
+            last_error: error.message,
+            last_error_at: Time.current,
+            job_id: job.job_id
+          )
+        )
+      end
     end
 
     discard_on ActiveRecord::RecordNotFound
+    discard_on SolidNotify::PermanentFailureError
 
-    def perform(notification_id)
+    def perform(notification_id, options = {})
       notification = Notification.find(notification_id)
       
       return if notification.delivered? || notification.cancelled?
       
-      notification.update!(status: "processing")
+      # Check circuit breaker before processing
+      if circuit_breaker_open?(notification.channel)
+        reschedule_for_circuit_breaker(notification)
+        return
+      end
+      
+      notification.update!(
+        status: "processing",
+        metadata: notification.metadata.merge(
+          processing_started_at: Time.current,
+          attempt: notification.retry_count + 1
+        )
+      )
       
       adapter = adapter_for(notification.channel)
       
       instrument_delivery(notification) do
         result = adapter.deliver(notification)
-        adapter.send(:handle_delivery_result, notification, result)
+        handle_delivery_result(notification, result)
       end
+    rescue SolidNotify::RateLimitError => e
+      handle_rate_limit(notification, e)
+    rescue SolidNotify::TemporaryFailureError => e
+      handle_temporary_failure(notification, e)
+      raise # Let Active Job handle the retry
     rescue => e
       handle_delivery_failure(notification, e)
       raise # Let Active Job handle the retry
     end
 
     private
+
+    def custom_wait_time(executions)
+      # Exponential backoff with jitter
+      # Base: 2^executions seconds, max 1 hour, with 20% jitter
+      base_wait = [2**(executions - 1), 3600].min
+      jitter = base_wait * (0.8 + rand * 0.4) # ±20% jitter
+      jitter.seconds
+    end
+
+    def max_retry_attempts
+      config = SolidNotify.configuration
+      notification = Notification.find_by(id: arguments.first)
+      return config.max_retries unless notification
+      
+      # Allow per-channel retry configuration
+      channel_config = config.channel_settings[notification.channel.to_sym]
+      channel_config&.dig(:max_retries) || config.max_retries
+    end
+
+    def circuit_breaker_open?(channel)
+      key = "solid_notify:circuit_breaker:#{channel}"
+      failures = Rails.cache.read(key) || 0
+      failures >= SolidNotify.configuration.circuit_breaker_threshold
+    end
+
+    def reschedule_for_circuit_breaker(notification)
+      notification.update!(
+        status: "circuit_breaker_open",
+        metadata: notification.metadata.merge(
+          circuit_breaker_opened_at: Time.current
+        )
+      )
+      
+      # Reschedule for when circuit breaker resets (default 5 minutes)
+      self.class.set(wait: 5.minutes).perform_later(notification.id)
+    end
+
+    def record_provider_failure(channel)
+      key = "solid_notify:circuit_breaker:#{channel}"
+      failures = Rails.cache.read(key) || 0
+      Rails.cache.write(key, failures + 1, expires_in: 5.minutes)
+    end
+
+    def reset_circuit_breaker(channel)
+      Rails.cache.delete("solid_notify:circuit_breaker:#{channel}")
+    end
+
+    def send_to_dead_letter_queue(notification, error)
+      notification.mark_as_failed!(
+        error_message: "Moved to dead letter queue: #{error.message}",
+        metadata: notification.metadata.merge(
+          dead_letter_at: Time.current,
+          final_error: error.class.name
+        )
+      )
+      
+      # Enqueue to dead letter queue for manual review
+      DeadLetterJob.perform_later(notification.id)
+      
+      ActiveSupport::Notifications.instrument(
+        "dead_letter.solid_notify",
+        notification_id: notification.id,
+        channel: notification.channel,
+        error: error.message
+      )
+    end
 
     def adapter_for(channel)
       case channel
@@ -70,18 +169,70 @@ module SolidNotify
       end
     end
 
+    def handle_delivery_result(notification, result)
+      case result[:status]
+      when :success
+        notification.mark_as_delivered!(
+          delivered_at: Time.current,
+          external_id: result[:external_id],
+          metadata: notification.metadata.merge(result[:metadata] || {})
+        )
+        reset_circuit_breaker(notification.channel)
+      when :failure
+        handle_delivery_failure(notification, result[:error])
+      when :partial
+        notification.update!(
+          status: "partially_delivered",
+          metadata: notification.metadata.merge(result[:metadata] || {})
+        )
+      end
+    end
+
     def handle_delivery_failure(notification, error)
-      notification.mark_as_failed!(
+      record_provider_failure(notification.channel)
+      
+      notification.update!(
+        status: "failed",
         error_message: error.message,
-        metadata: {
+        metadata: notification.metadata.merge(
           error_class: error.class.name,
+          failed_at: Time.current,
           backtrace: error.backtrace&.first(5)
-        }
+        )
       )
       
       Rails.logger.error(
         "SolidNotify delivery failed for notification #{notification.id}: " \
         "#{error.class} - #{error.message}"
+      )
+    end
+
+    def handle_rate_limit(notification, error)
+      wait_time = error.retry_after || 60.seconds
+      
+      notification.update!(
+        status: "rate_limited",
+        metadata: notification.metadata.merge(
+          rate_limited_at: Time.current,
+          retry_after: wait_time
+        )
+      )
+      
+      self.class.set(wait: wait_time).perform_later(notification.id)
+      
+      Rails.logger.info(
+        "Rate limited for notification #{notification.id}, " \
+        "retrying after #{wait_time} seconds"
+      )
+    end
+
+    def handle_temporary_failure(notification, error)
+      notification.update!(
+        status: "temporary_failure",
+        error_message: error.message,
+        metadata: notification.metadata.merge(
+          temporary_failure_at: Time.current
+        )
       )
     end
   end

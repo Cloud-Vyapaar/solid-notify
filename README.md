@@ -5,13 +5,16 @@ A robust, multi-channel notification system for Rails applications. SolidNotify 
 ## Features
 
 - 📨 **Multi-channel Support**: Email, SMS, Telegram, WhatsApp
-- 🔄 **Automatic Retry Logic**: Exponential backoff with configurable retry limits
+- 🔄 **Advanced Retry Logic**: Exponential backoff with jitter, per-channel strategies
 - 📝 **Template System**: ERB-based templates with data binding
 - 📊 **Delivery Tracking**: Complete notification history and status tracking
 - 🔒 **Security**: Webhook signature verification, rate limiting
-- ⚡ **Performance**: Background job processing with Active Job
+- ⚡ **Performance**: Background job processing with priority queues
 - 🎯 **Idempotency**: Prevent duplicate notifications
 - 📈 **Monitoring**: ActiveSupport instrumentation and structured logging
+- 🔌 **Circuit Breaker**: Automatic provider failure protection
+- 💀 **Dead Letter Queue**: Failed notification handling and recovery
+- ⏱️ **Smart Retries**: Customizable retry strategies per channel
 
 ## Installation
 
@@ -45,18 +48,31 @@ SolidNotify.configure do |config|
   config.retry_delays = [0, 3, 30, 300, 1800] # seconds
   config.queue_name = "notifications"
   
-  # Email settings
+  # Circuit breaker settings
+  config.circuit_breaker_threshold = 5
+  config.circuit_breaker_timeout = 5.minutes
+  
+  # Dead letter queue settings
+  config.dead_letter_threshold = 10
+  config.notify_on_dead_letter = true
+  config.admin_emails = ["admin@example.com"]
+  
+  # Email settings with retry strategy
   config.adapters.email.from_address = "notifications@example.com"
   config.adapters.email.smtp_settings = {
     address: "smtp.gmail.com",
     port: 587,
     # ... other SMTP settings
   }
+  config.adapters.email.retry_strategy.max_retries = 3
+  config.adapters.email.retry_strategy.backoff = :exponential
   
-  # SMS settings (Twilio)
+  # SMS settings (Twilio) with retry strategy
   config.adapters.sms.account_sid = Rails.application.credentials.twilio[:account_sid]
   config.adapters.sms.auth_token = Rails.application.credentials.twilio[:auth_token]
   config.adapters.sms.from_number = "+1234567890"
+  config.adapters.sms.retry_strategy.max_retries = 5
+  config.adapters.sms.retry_strategy.backoff = :exponential_with_jitter
   
   # Telegram settings
   config.adapters.telegram.bot_token = Rails.application.credentials.telegram[:bot_token]
@@ -156,9 +172,22 @@ SolidNotify.notify(
 Subscribe to notification events:
 
 ```ruby
+# Delivery events
 ActiveSupport::Notifications.subscribe("deliver.solid_notify") do |*args|
   event = ActiveSupport::Notifications::Event.new(*args)
   Rails.logger.info "Notification delivered in #{event.duration}ms"
+end
+
+# Circuit breaker events
+ActiveSupport::Notifications.subscribe("circuit_breaker.solid_notify") do |*args|
+  event = ActiveSupport::Notifications::Event.new(*args)
+  Rails.logger.warn "Circuit breaker #{event.payload[:name]} is #{event.payload[:state]}"
+end
+
+# Dead letter events
+ActiveSupport::Notifications.subscribe("dead_letter.solid_notify") do |*args|
+  event = ActiveSupport::Notifications::Event.new(*args)
+  Rails.logger.error "Notification #{event.payload[:notification_id]} sent to dead letter queue"
 end
 ```
 
@@ -217,6 +246,13 @@ rescue SolidNotify::DeliveryError => e
   # Handle delivery failures
 rescue SolidNotify::RateLimitError => e
   # Handle rate limiting
+  retry_after = e.retry_after # Get retry delay
+rescue SolidNotify::CircuitOpenError => e
+  # Circuit breaker is open for this channel
+rescue SolidNotify::TemporaryFailureError => e
+  # Temporary failure, will be retried
+rescue SolidNotify::PermanentFailureError => e
+  # Permanent failure, won't be retried
 end
 ```
 
@@ -248,9 +284,71 @@ config.rate_limits.per_hour = 1000
 Automatic circuit breaking for failing providers:
 
 ```ruby
-config.circuit_breaker.enabled = true
-config.circuit_breaker.failure_threshold = 5
-config.circuit_breaker.timeout = 60.seconds
+config.circuit_breaker_threshold = 5      # Failures before opening
+config.circuit_breaker_timeout = 5.minutes # Time before retry
+
+# Check circuit breaker status
+SolidNotify::CircuitBreakerManager.instance.status
+# => { "email" => { state: :closed, failure_count: 0 } }
+
+# Manually reset circuit breaker
+SolidNotify::CircuitBreakerManager.instance.reset("email")
+```
+
+### Dead Letter Queue
+
+Handle notifications that fail after maximum retries:
+
+```ruby
+config.dead_letter_threshold = 10
+config.notify_on_dead_letter = true
+config.admin_emails = ["ops@example.com"]
+
+# Query dead letter notifications
+SolidNotify::Notification.where(status: "dead_letter")
+
+# Retry dead letter notifications
+notification = SolidNotify::Notification.find(id)
+SolidNotify::NotificationDeliveryJob.perform_later(notification.id)
+```
+
+### Per-Channel Retry Strategies
+
+Configure different retry strategies per channel:
+
+```ruby
+# Email: 3 retries with exponential backoff
+config.adapters.email.retry_strategy.max_retries = 3
+config.adapters.email.retry_strategy.backoff = :exponential
+
+# SMS: 5 retries with exponential backoff and jitter
+config.adapters.sms.retry_strategy.max_retries = 5
+config.adapters.sms.retry_strategy.backoff = :exponential_with_jitter
+config.adapters.sms.retry_strategy.randomization_factor = 0.2
+
+# Telegram: 3 retries with linear backoff
+config.adapters.telegram.retry_strategy.max_retries = 3
+config.adapters.telegram.retry_strategy.backoff = :linear
+config.adapters.telegram.retry_strategy.base_interval = 2
+
+# WhatsApp: 4 retries with constant interval
+config.adapters.whatsapp.retry_strategy.max_retries = 4
+config.adapters.whatsapp.retry_strategy.backoff = :constant
+config.adapters.whatsapp.retry_strategy.base_interval = 5
+```
+
+### Priority Queues
+
+High-priority notifications are processed in a separate queue:
+
+```ruby
+# Send high-priority notification
+SolidNotify.notify(
+  recipient: "user@example.com",
+  message: "Critical alert!",
+  via: :email,
+  metadata: { priority: "high" }
+)
 ```
 
 ### Custom Adapters
