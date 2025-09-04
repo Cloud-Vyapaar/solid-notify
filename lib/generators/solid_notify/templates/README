@@ -1,0 +1,42 @@
+===============================================================================
+
+SolidNotify has been successfully installed!
+
+Next steps:
+
+1. Run the migration:
+   $ rails db:migrate
+
+2. Configure your notification channels in config/initializers/solid_notify.rb
+
+3. Set up your credentials for each channel:
+   $ rails credentials:edit
+
+   Add your API keys and tokens:
+   
+   solid_notify:
+     email:
+       from_address: notifications@yourdomain.com
+       smtp_settings:
+         # your SMTP settings
+     sms:
+       account_sid: your_twilio_account_sid
+       auth_token: your_twilio_auth_token
+       from_number: +1234567890
+     telegram:
+       bot_token: your_telegram_bot_token
+     whatsapp:
+       api_key: your_whatsapp_api_key
+       from_number: +1234567890
+
+4. Start sending notifications:
+
+   SolidNotify.notify(
+     recipient: "user@example.com",
+     message: "Welcome to our service!",
+     via: :email
+   )
+
+For more information, visit: https://github.com/yourusername/solid_notify
+
+===============================================================================
