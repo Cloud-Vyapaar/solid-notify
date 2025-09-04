@@ -7,6 +7,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2024-01-XX
+
+### Added - Phase 4: Advanced Template System
+
+#### Template Resolver
+- Comprehensive template resolution system with multiple search paths
+- Support for localized templates (I18n integration)
+- Format-specific template selection (HTML, text, Markdown)
+- Smart fallback mechanism for missing templates
+- Template compilation and caching for performance
+- ERB template rendering with full Rails helper support
+
+#### Template Loaders
+- **EmailTemplateLoader**: HTML/text format support with CSS inlining capability
+- **SmsTemplateLoader**: Message truncation and HTML stripping
+- **TelegramTemplateLoader**: Markdown/HTML conversion and escaping
+- **WhatsappTemplateLoader**: Approved template formatting and parameter substitution
+- Channel-specific default content generation
+- Format-specific processing and optimization
+
+#### Template Caching System
+- In-memory template cache for development
+- Persistent cache using Rails.cache for production
+- Template precompilation for deployment
+- Cache invalidation and clearing mechanisms
+- Configurable TTL for cached templates
+- Automatic cache warming on startup
+
+#### Security Features
+- Automatic HTML escaping for user input (XSS prevention)
+- Content Security Policy (CSP) headers for email templates
+- Script tag sanitization and removal
+- JavaScript URL blocking
+- Event handler attribute sanitization
+- Safe template context with restricted access
+
+#### Template Generator
+- Rails generator for creating templates: `rails g solid_notify:template`
+- Support for all channels (email, SMS, Telegram, WhatsApp)
+- Format-specific template generation
+- Localized template creation
+- Automatic preview file generation for emails
+- Usage instructions after generation
+
+#### Template Preview System
+- Live template preview with sample data
+- Web-based preview server for all templates
+- Format switching (HTML/text/Markdown)
+- Rails mailer preview integration
+- Preview banner for development mode
+- Sample data customization
+
+#### Template Helpers
+- Full ActionView helper integration
+- Currency formatting helpers
+- Date/time formatting with I18n support
+- Translation helpers (t, l)
+- URL helpers for links
+- Partial rendering support
+- Custom helper methods in template context
+
+### Enhanced Features
+- Multi-format template support per channel
+- Locale-aware template resolution
+- Template inheritance and partials
+- Development-friendly error messages
+- Production-safe error handling
+- Comprehensive template testing utilities
+
 ## [0.3.0] - 2024-01-XX
 
 ### Added - Phase 3: Channel Adapters
@@ -213,7 +282,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Circuit breaker pattern ready
 - Memory-efficient rate limiting
 
-[Unreleased]: https://github.com/yourusername/solid_notify/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/yourusername/solid_notify/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/yourusername/solid_notify/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yourusername/solid_notify/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yourusername/solid_notify/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yourusername/solid_notify/releases/tag/v0.1.0

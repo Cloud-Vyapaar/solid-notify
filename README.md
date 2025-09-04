@@ -119,22 +119,127 @@ SolidNotify.notify(
 
 ### Using Templates
 
-Create a template in `app/views/solid_notify/email/welcome.erb`:
+#### Generate Templates
 
-```erb
-<h1>Welcome <%= name %>!</h1>
-<p>Thank you for signing up. Your account is now active.</p>
+Use the built-in generator to create templates:
+
+```bash
+# Generate an email template
+rails generate solid_notify:template email welcome
+
+# Generate with specific format
+rails generate solid_notify:template telegram alert --format=markdown
+
+# Generate localized template
+rails generate solid_notify:template sms reminder --locale=es
 ```
 
-Send notification with template:
+#### Template Structure
+
+Templates are stored in `app/views/solid_notify/[channel]/`:
+
+```
+app/views/solid_notify/
+├── email/
+│   ├── welcome.html.erb     # HTML version
+│   ├── welcome.text.erb     # Plain text version
+│   └── es/                  # Localized templates
+│       └── welcome.html.erb
+├── sms/
+│   └── verification.erb
+├── telegram/
+│   └── alert.md.erb
+└── whatsapp/
+    └── order_confirmation.erb
+```
+
+#### Email Template Example
+
+```erb
+<!DOCTYPE html>
+<html>
+<head>
+  <title><%= @subject %></title>
+</head>
+<body>
+  <h1>Welcome <%= @name %>!</h1>
+  <p><%= @message %></p>
+  
+  <% if @action_url %>
+    <a href="<%= @action_url %>" style="...">
+      <%= @action_text || "Take Action" %>
+    </a>
+  <% end %>
+</body>
+</html>
+```
+
+#### Send with Template
 
 ```ruby
 SolidNotify.notify(
   recipient: "user@example.com",
   via: :email,
   template: "welcome",
-  template_data: { name: "John Doe" }
+  template_data: {
+    name: "John Doe",
+    subject: "Welcome to Our Service",
+    message: "Your account is now active.",
+    action_url: "https://app.example.com/login",
+    action_text: "Sign In"
+  }
 )
+```
+
+#### Template Helpers
+
+Templates have access to Rails helpers:
+
+```erb
+<!-- Formatting helpers -->
+<%= format_currency(@amount, "USD") %>
+<%= format_date(@date, :long) %>
+<%= format_time(@time, :short) %>
+
+<!-- Translation helpers -->
+<%= t("notifications.welcome.title") %>
+<%= l(@date, format: :long) %>
+
+<!-- URL helpers -->
+<%= link_to "Click here", @url %>
+
+<!-- Render partials -->
+<%= render "header", title: @title %>
+```
+
+#### Template Preview
+
+```ruby
+# Preview templates in development
+preview = SolidNotify::TemplatePreview.new("email", "welcome")
+html = preview.render(name: "John")
+
+# Start preview server
+SolidNotify::TemplatePreviewServer.start(port: 3030)
+# Visit http://localhost:3030 to preview all templates
+
+# Rails mailer preview (for emails)
+# Visit http://localhost:3000/rails/mailers/
+```
+
+#### Template Security
+
+- Automatic HTML escaping in email templates
+- Content Security Policy headers added
+- Script tag sanitization
+- XSS prevention for user input
+
+```ruby
+# User input is automatically escaped
+template_data = {
+  user_input: "<script>alert('XSS')</script>"
+}
+# Renders as: &lt;script&gt;alert('XSS')&lt;/script&gt;
 ```
 
 ### Batch Notifications
@@ -522,6 +627,48 @@ module SolidNotify
     end
   end
 end
+```
+
+## Template System Features
+
+### Template Resolution
+
+```ruby
+# Templates are resolved in this order:
+# 1. Localized version (if I18n.locale != default)
+# 2. Format-specific version (.html.erb, .text.erb)
+# 3. Generic version (.erb)
+
+resolver = SolidNotify::TemplateResolver.new
+resolver.resolve("email", "welcome", data, format: "html")
+```
+
+### Template Caching
+
+Templates are cached in production for performance:
+
+```ruby
+# Precompile all templates
+resolver.precompile_templates
+
+# Clear template cache
+resolver.clear_cache!
+```
+
+### Channel-Specific Loaders
+
+```ruby
+# Email loader with HTML/text support
+loader = SolidNotify::EmailTemplateLoader.new
+html = loader.load("welcome", data, format: "html")
+
+# SMS loader with truncation
+loader = SolidNotify::SmsTemplateLoader.new
+sms = loader.load("alert", data, truncate: true)
+
+# Telegram loader with Markdown
+loader = SolidNotify::TelegramTemplateLoader.new
+message = loader.load("notification", data, parse_mode: "Markdown")
 ```
 
 ## Development

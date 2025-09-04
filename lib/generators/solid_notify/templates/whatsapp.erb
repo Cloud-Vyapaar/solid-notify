@@ -1,0 +1,15 @@
+*<%%= @title || "<%= template_name.humanize %>" %>*
+
+<%%= @message %>
+
+<%% if @details %>
+<%%= @details %>
+<%% end %>
+
+<%% if @contact %>
+Contact: <%%= @contact %>
+<%% end %>
+
+<%% if @link %>
+Link: <%%= @link %>
+<%% end %>

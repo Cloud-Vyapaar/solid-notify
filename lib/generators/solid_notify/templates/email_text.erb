@@ -1,0 +1,19 @@
+<%%= @title || "<%= template_name.humanize %>" %>
+================================================================================
+
+Hello <%%= @name || "there" %>,
+
+<%%= @message %>
+
+<%% if @action_url %>
+Take action: <%%= @action_url %>
+<%% end %>
+
+Best regards,
+<%%= @sender_name || "The Team" %>
+
+--------------------------------------------------------------------------------
+This email was sent to <%%= @recipient %>.
+<%% if @unsubscribe_url %>
+Unsubscribe: <%%= @unsubscribe_url %>
+<%% end %>

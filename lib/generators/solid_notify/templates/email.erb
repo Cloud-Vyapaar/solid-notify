@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= @subject || "<%= template_name.humanize %>" %></title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      line-height: 1.6;
+      color: #333;
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    .header {
+      background-color: #f8f9fa;
+      padding: 30px;
+      text-align: center;
+      border-radius: 8px 8px 0 0;
+    }
+    .content {
+      background-color: #ffffff;
+      padding: 30px;
+      border: 1px solid #dee2e6;
+      border-radius: 0 0 8px 8px;
+    }
+    .button {
+      display: inline-block;
+      padding: 12px 24px;
+      background-color: #007bff;
+      color: #ffffff !important;
+      text-decoration: none;
+      border-radius: 4px;
+      margin: 20px 0;
+    }
+    .footer {
+      margin-top: 30px;
+      padding-top: 20px;
+      border-top: 1px solid #dee2e6;
+      text-align: center;
+      font-size: 14px;
+      color: #6c757d;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1><%%= @title || "<%= template_name.humanize %>" %></h1>
+  </div>
+  
+  <div class="content">
+    <p>Hello <%%= @name || "there" %>,</p>
+    
+    <p>
+      <!-- Add your email content here -->
+      <%%= @message %>
+    </p>
+    
+    <%% if @action_url %>
+      <div style="text-align: center;">
+        <a href="<%%= @action_url %>" class="button">
+          <%%= @action_text || "Take Action" %>
+        </a>
+      </div>
+    <%% end %>
+    
+    <p>
+      Best regards,<br>
+      <%%= @sender_name || "The Team" %>
+    </p>
+  </div>
+  
+  <div class="footer">
+    <p>
+      This email was sent to <%%= @recipient %>.
+      <%% if @unsubscribe_url %>
+        <br>
+        <a href="<%%= @unsubscribe_url %>">Unsubscribe</a>
+      <%% end %>
+    </p>
+  </div>
+</body>
+</html>

@@ -1,0 +1,29 @@
+# Preview all emails at http://localhost:3000/rails/mailers/solid_notify_<%= template_name %>
+class SolidNotify<%= template_name.camelize %>Preview < ActionMailer::Preview
+  def <%= template_name %>
+    # Sample data for preview
+    data = {
+      name: "John Doe",
+      recipient: "john@example.com",
+      message: "This is a preview of the <%= template_name %> template.",
+      title: "<%= template_name.humanize %>",
+      action_url: "https://example.com/action",
+      action_text: "Click Here",
+      sender_name: "Your Company",
+      unsubscribe_url: "https://example.com/unsubscribe"
+    }
+    
+    # Create a preview notification
+    notification = SolidNotify::Notification.new(
+      recipient: data[:recipient],
+      channel: "email",
+      template: "<%= template_name %>",
+      template_data: data,
+      message: "Preview message"
+    )
+    
+    # Use the email adapter to generate the email
+    adapter = SolidNotify::Adapters::EmailAdapter.new
+    SolidNotify::Adapters::EmailAdapter::NotificationMailer.new(notification, adapter.configuration)
+  end
+end

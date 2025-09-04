@@ -1,0 +1,17 @@
+<%% if @emoji %><%%= @emoji %> <%% end %>*<%%= @title || "<%= template_name.humanize %>" %>*
+
+<%%= @message %>
+
+<%% if @details %>
+_Details:_
+<%%= @details %>
+<%% end %>
+
+<%% if @action_url %>
+[<%%= @action_text || "Take Action" %>](<%%= @action_url %>)
+<%% end %>
+
+<%% if @footer %>
+_____
+_<%%= @footer %>_
+<%% end %>

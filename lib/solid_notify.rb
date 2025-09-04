@@ -17,6 +17,9 @@ require_relative "solid_notify/circuit_breaker"
 require_relative "solid_notify/circuit_breaker_manager"
 require_relative "solid_notify/delivery_job"
 require_relative "solid_notify/dead_letter_job"
+require_relative "solid_notify/template_resolver"
+require_relative "solid_notify/template_loader"
+require_relative "solid_notify/template_preview"
 require_relative "solid_notify/adapters/base"
 require_relative "solid_notify/engine" if defined?(Rails::Engine)
 
