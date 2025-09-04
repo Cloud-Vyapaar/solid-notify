@@ -108,6 +108,13 @@ SolidNotify.notify(
   message: "New order received!",
   via: :telegram
 )
+
+# Send a WhatsApp message  
+SolidNotify.notify(
+  recipient: "+1234567890",
+  message: "Your appointment is confirmed",
+  via: :whatsapp
+)
 ```
 
 ### Using Templates
@@ -163,6 +170,133 @@ SolidNotify.notify(
   via: :email,
   idempotency_key: "payment_#{payment.id}"
 )
+```
+
+## Channel-Specific Features
+
+### Email Adapter
+
+```ruby
+# Send HTML email with attachments
+SolidNotify.notify(
+  recipient: "user@example.com",
+  via: :email,
+  template: "welcome",
+  template_data: { name: "John", format: "html" },
+  metadata: {
+    subject: "Welcome to Our Service",
+    attachments: [
+      { filename: "guide.pdf", content: pdf_data }
+    ]
+  }
+)
+
+# Configure email settings
+SolidNotify.configure do |config|
+  config.adapters.email.delivery_method = :smtp
+  config.adapters.email.smtp_settings = {
+    address: "smtp.gmail.com",
+    port: 587,
+    user_name: "your_email@gmail.com",
+    password: "your_password",
+    authentication: "plain",
+    enable_starttls_auto: true
+  }
+end
+```
+
+### SMS Adapter (Twilio)
+
+```ruby
+# Send SMS with automatic message segmentation
+SolidNotify.notify(
+  recipient: "+15551234567",
+  message: long_message, # Will be automatically segmented if > 160 chars
+  via: :sms
+)
+
+# SMS configuration
+config.adapters.sms.account_sid = ENV["TWILIO_ACCOUNT_SID"]
+config.adapters.sms.auth_token = ENV["TWILIO_AUTH_TOKEN"]
+config.adapters.sms.from_number = "+15559876543"
+config.adapters.sms.status_callback_url = "https://yourapp.com/solid_notify/webhooks/twilio/status"
+```
+
+### Telegram Adapter
+
+```ruby
+# Send message with Markdown formatting
+SolidNotify.notify(
+  recipient: "@username", # or chat_id like "123456789"
+  message: "*Bold text* and _italic text_",
+  via: :telegram
+)
+
+# Send photo with caption
+SolidNotify.notify(
+  recipient: "123456789",
+  message: "Check out this photo!",
+  via: :telegram,
+  metadata: {
+    photo: "https://example.com/image.jpg"
+  }
+)
+
+# Send document
+SolidNotify.notify(
+  recipient: "123456789",
+  message: "Here's the report",
+  via: :telegram,
+  metadata: {
+    document: "https://example.com/report.pdf"
+  }
+)
+
+# Telegram configuration
+config.adapters.telegram.bot_token = ENV["TELEGRAM_BOT_TOKEN"]
+config.adapters.telegram.parse_mode = "Markdown" # or "HTML", "MarkdownV2"
+config.adapters.telegram.disable_notification = false
+```
+
+### WhatsApp Adapter
+
+```ruby
+# Send WhatsApp message (requires 24-hour session window)
+SolidNotify.notify(
+  recipient: "+15551234567",
+  message: "Your order has been shipped!",
+  via: :whatsapp
+)
+
+# Send template message (no session window required)
+SolidNotify.notify(
+  recipient: "+15551234567",
+  via: :whatsapp,
+  template: "order_confirmation",
+  template_data: {
+    body_params: ["Order #12345", "$99.99"]
+  }
+)
+
+# Send media message
+SolidNotify.notify(
+  recipient: "+15551234567",
+  message: "Product image",
+  via: :whatsapp,
+  metadata: {
+    media_url: "https://example.com/product.jpg"
+  }
+)
+
+# WhatsApp configuration (Twilio)
+config.adapters.whatsapp.provider = :twilio
+config.adapters.whatsapp.from_number = "+14155238886" # Twilio WhatsApp number
+# Uses same account_sid and auth_token as SMS adapter
+
+# WhatsApp configuration (Generic Business API)
+config.adapters.whatsapp.provider = :generic
+config.adapters.whatsapp.api_url = "https://graph.facebook.com/v17.0/PHONE_NUMBER_ID"
+config.adapters.whatsapp.api_key = ENV["WHATSAPP_API_KEY"]
 ```
 
 ## Monitoring
@@ -265,8 +399,26 @@ mount SolidNotify::Engine => "/solid_notify"
 ```
 
 This provides webhook endpoints for delivery status callbacks:
-- `/solid_notify/webhooks/twilio` - Twilio SMS/WhatsApp callbacks
-- `/solid_notify/webhooks/telegram` - Telegram updates
+- `/solid_notify/webhooks/twilio/status` - Twilio SMS/WhatsApp status callbacks
+- `/solid_notify/webhooks/telegram/update` - Telegram bot updates
+- `/solid_notify/webhooks/telegram/:secret_token` - Telegram with secret token
+
+### Configuring Webhooks
+
+```ruby
+# Twilio webhook configuration
+config.adapters.sms.status_callback_url = "https://yourapp.com/solid_notify/webhooks/twilio/status"
+config.adapters.whatsapp.webhook_url = "https://yourapp.com/solid_notify/webhooks/twilio/status"
+
+# Telegram webhook setup (run once)
+bot_token = config.adapters.telegram.bot_token
+secret = SecureRandom.hex(32)
+webhook_url = "https://yourapp.com/solid_notify/webhooks/telegram/#{secret}"
+
+# Set webhook via Telegram API
+uri = URI("https://api.telegram.org/bot#{bot_token}/setWebhook")
+Net::HTTP.post_form(uri, { url: webhook_url })
+```
 
 ## Advanced Features
 

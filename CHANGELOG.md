@@ -7,6 +7,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2024-01-XX
+
+### Added - Phase 3: Channel Adapters
+
+#### Email Adapter (Action Mailer Integration)
+- Full Action Mailer integration for seamless email delivery
+- Support for HTML and plain text templates
+- Automatic format detection and rendering
+- Attachment support with metadata
+- Custom subject lines via metadata
+- SMTP configuration with multiple delivery methods
+- Email validation with format checking
+- Rate limiting support
+- Comprehensive error handling for SMTP failures
+
+#### SMS Adapter (Twilio)
+- Complete Twilio API integration
+- E.164 phone number validation and normalization
+- Automatic message segmentation for long texts (>160 chars)
+- Multi-part SMS delivery with segment tracking
+- Delivery status webhook support
+- Rate limiting (configurable, default 1/second)
+- Comprehensive error handling:
+  - Authentication errors
+  - Invalid phone numbers
+  - Rate limit handling
+  - Server errors with retry support
+
+#### Telegram Adapter
+- Full Telegram Bot API integration
+- Support for multiple recipient formats (chat ID, username)
+- Rich message formatting (Markdown, HTML, MarkdownV2)
+- Media support:
+  - Photo messages with captions
+  - Document sending
+  - File attachments
+- Long message handling with automatic splitting
+- Configurable notification settings
+- Rate limiting (30 messages/second)
+- Comprehensive error handling and retry logic
+
+#### WhatsApp Adapter
+- Dual provider support:
+  - Twilio WhatsApp integration
+  - Generic WhatsApp Business API
+- Template message support for notification templates
+- Media message handling (images, documents, video, audio)
+- Session management (24-hour window awareness)
+- Automatic media type detection
+- Template parameter substitution
+- Rate limiting (configurable, default 10/second)
+- Comprehensive error handling:
+  - Session timeout handling
+  - Template validation
+  - Media URL validation
+
+#### Webhook Controllers
+- **Twilio Webhook Controller**
+  - Status callback processing
+  - Signature verification for security
+  - Message status updates (delivered, failed, queued)
+  - External ID tracking
+  - Error code handling
+  
+- **Telegram Webhook Controller**
+  - Update processing for bot interactions
+  - Message handling
+  - Callback query support
+  - Chat ID storage for user mapping
+  - Secret token verification
+  - Automatic callback acknowledgment
+
+### Enhanced Features
+- Adapter-specific configuration in main config
+- Per-channel rate limiting
+- Template rendering with ERB support
+- Comprehensive logging and instrumentation
+- Provider-specific error handling
+- Webhook security with IP whitelisting
+- Signature verification for webhooks
+
+### Testing
+- Complete test coverage for all adapters
+- WebMock integration for API testing
+- Adapter-specific test helpers
+- Mock responses for all providers
+
 ## [0.2.0] - 2024-01-XX
 
 ### Added - Phase 2: Job Processing & Retry Logic
@@ -126,6 +213,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Circuit breaker pattern ready
 - Memory-efficient rate limiting
 
-[Unreleased]: https://github.com/yourusername/solid_notify/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/yourusername/solid_notify/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/yourusername/solid_notify/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yourusername/solid_notify/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yourusername/solid_notify/releases/tag/v0.1.0

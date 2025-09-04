@@ -2,8 +2,8 @@
 
 SolidNotify::Engine.routes.draw do
   namespace :webhooks do
-    post "twilio", to: "twilio#create"
-    post "telegram", to: "telegram#create"
-    post "whatsapp", to: "whatsapp#create"
+    post "twilio/status", to: "twilio#status"
+    post "telegram/update", to: "telegram#update"
+    post "telegram/:secret_token", to: "telegram#update"
   end
 end
