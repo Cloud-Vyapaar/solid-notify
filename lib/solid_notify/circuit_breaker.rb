@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'monitor'
+require 'active_support/core_ext/numeric/time'
+require 'active_support/core_ext/time/calculations'
+
 module SolidNotify
   class CircuitBreaker
     STATES = %i[closed open half_open].freeze
@@ -23,9 +27,13 @@ module SolidNotify
     end
     
     def call
-      raise CircuitOpenError, "Circuit breaker is open for #{name}" if open? && !timeout_expired?
-      
-      transition_to_half_open if open? && timeout_expired?
+      @monitor.synchronize do
+        if open? && !timeout_expired?
+          raise CircuitOpenError, "Circuit breaker is open for #{name}"
+        end
+        
+        transition_to_half_open if open? && timeout_expired?
+      end
       
       begin
         result = yield
@@ -110,7 +118,7 @@ module SolidNotify
         @failure_count = 0
         notify_state_change(:half_open)
         
-        Rails.logger.info("Circuit breaker #{name} transitioned to half-open")
+        SolidNotify::RailsCompat.logger.info("Circuit breaker #{name} transitioned to half-open")
       end
     end
     
@@ -121,7 +129,7 @@ module SolidNotify
       @last_failure_time = nil
       notify_state_change(:closed)
       
-      Rails.logger.info("Circuit breaker #{name} closed")
+      SolidNotify::RailsCompat.logger.info("Circuit breaker #{name} closed")
     end
     
     def timeout_expired?
@@ -143,12 +151,11 @@ module SolidNotify
     end
     
     def log_circuit_open(error)
-      Rails.logger.error(
+      SolidNotify::RailsCompat.logger.error(
         "Circuit breaker #{name} opened after #{@failure_count} failures. " \
         "Last error: #{error.class} - #{error.message}"
       )
     end
   end
   
-  class CircuitOpenError < StandardError; end
 end

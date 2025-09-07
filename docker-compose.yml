@@ -1,0 +1,15 @@
+version: '3.8'
+
+services:
+  test:
+    build: .
+    volumes:
+      - .:/app
+      - bundle_cache:/usr/local/bundle
+    environment:
+      - RAILS_ENV=test
+      - BUNDLE_PATH=/usr/local/bundle
+    command: bundle exec rspec --format documentation
+
+volumes:
+  bundle_cache:

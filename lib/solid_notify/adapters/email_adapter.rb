@@ -2,6 +2,8 @@
 
 require "action_mailer"
 require "mail"
+require "securerandom"
+require "pathname"
 
 module SolidNotify
   module Adapters
@@ -14,13 +16,14 @@ module SolidNotify
         
         instrument("email.deliver", notification_id: notification.id) do
           mailer = build_mailer(notification)
+          mail_message = mailer.deliver_now
           
-          if mailer.deliver_now
+          if mail_message
             {
               status: :success,
-              external_id: mailer.message_id,
+              external_id: mail_message.message_id,
               metadata: {
-                message_id: mailer.message_id,
+                message_id: mail_message.message_id,
                 delivered_at: Time.current,
                 subject: extract_subject(notification),
                 attachments_count: extract_attachments(notification).size
@@ -36,8 +39,10 @@ module SolidNotify
         end
       rescue Net::SMTPAuthenticationError => e
         handle_auth_error(e)
-      rescue Net::SMTPServerBusy, Net::SMTPConnectionError => e
+      rescue Net::SMTPServerBusy => e
         handle_temporary_error(e)
+      rescue ValidationError => e
+        raise e  # Re-raise validation errors as-is
       rescue => e
         handle_permanent_error(e)
       end
@@ -67,11 +72,11 @@ module SolidNotify
       end
       
       def rate_limit_enabled?
-        configuration.rate_limit.present? && configuration.rate_limit > 0
+        false # Email adapter doesn't use rate limiting by default
       end
       
       def rate_limit_threshold
-        configuration.rate_limit || 100
+        100
       end
       
       private
@@ -136,12 +141,11 @@ module SolidNotify
         end
         
         def deliver_now
-          mail(
+          @mail_message = mail(
             to: @notification.recipient,
             from: @config.from_address,
             reply_to: @config.reply_to,
-            subject: extract_subject,
-            body: build_body
+            subject: extract_subject
           ) do |format|
             if html_template?
               format.html { build_html_body }
@@ -149,7 +153,14 @@ module SolidNotify
             else
               format.text { build_text_body }
             end
-          end.deliver_now
+          end
+          
+          @mail_message.deliver_now
+          @mail_message
+        end
+        
+        def message_id
+          @mail_message&.message_id || "msg-#{SecureRandom.hex(8)}"
         end
         
         private
@@ -210,9 +221,11 @@ module SolidNotify
         end
         
         def find_template
+          root = SolidNotify::RailsCompat.root
+          
           SolidNotify.configuration.template_paths.each do |base_path|
             %w[.html.erb .erb .html .text].each do |ext|
-              path = Rails.root.join(base_path, "email", "#{@notification.template}#{ext}")
+              path = root.join(base_path, "email", "#{@notification.template}#{ext}")
               return path if File.exist?(path)
             end
           end
@@ -228,7 +241,7 @@ module SolidNotify
           context = OpenStruct.new(@notification.template_data || {})
           context.instance_eval { erb.result(binding) }
         rescue => e
-          Rails.logger.error "Email template rendering failed: #{e.message}"
+          SolidNotify::RailsCompat.logger.error "Email template rendering failed: #{e.message}"
           @notification.message
         end
         

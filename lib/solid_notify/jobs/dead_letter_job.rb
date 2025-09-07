@@ -22,7 +22,7 @@ module SolidNotify
         # Mark notification with dead letter status
         notification.update!(
           status: "dead_letter",
-          metadata: notification.metadata.merge(
+          delivery_metadata: notification.metadata.merge(
             dead_letter_processed_at: Time.current,
             requires_manual_intervention: true
           )
@@ -33,8 +33,8 @@ module SolidNotify
     private
 
     def log_to_dead_letter_storage(notification)
-      Rails.logger.tagged("DeadLetter", "SolidNotify") do
-        Rails.logger.error({
+      SolidNotify::RailsCompat.logger.tagged("DeadLetter", "SolidNotify") do
+        SolidNotify::RailsCompat.logger.error({
           event: "dead_letter_notification",
           notification_id: notification.id,
           channel: notification.channel,
@@ -56,7 +56,7 @@ module SolidNotify
         admin_emails: admin_emails
       ).deliver_later
     rescue => e
-      Rails.logger.error("Failed to notify administrators about dead letter: #{e.message}")
+      SolidNotify::RailsCompat.logger.error("Failed to notify administrators about dead letter: #{e.message}")
     end
 
     def admin_emails

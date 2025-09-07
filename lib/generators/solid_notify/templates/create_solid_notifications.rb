@@ -14,6 +14,7 @@ class CreateSolidNotifications < ActiveRecord::Migration<%= migration_version %>
       t.string :external_id
       t.json :delivery_metadata
       t.string :idempotency_key
+      t.string :priority, default: "normal"
       t.datetime :delivered_at
       t.datetime :failed_at
       t.timestamps

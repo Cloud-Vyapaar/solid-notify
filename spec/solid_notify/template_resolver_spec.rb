@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "spec_helper"
+require "rails_helper"
 require "tmpdir"
 
 RSpec.describe SolidNotify::TemplateResolver do
@@ -70,7 +70,7 @@ RSpec.describe SolidNotify::TemplateResolver do
       end
       
       it "raises error in development" do
-        allow(Rails.env).to receive(:development?).and_return(true)
+        allow(SolidNotify::RailsCompat).to receive(:development?).and_return(true)
         expect {
           resolver.resolve("email", "broken", {})
         }.to raise_error(SolidNotify::TemplateError)
@@ -116,6 +116,7 @@ RSpec.describe SolidNotify::TemplateResolver do
       end
       
       it "uses localized template when available" do
+        I18n.available_locales = [:en, :es]
         I18n.with_locale(:es) do
           result = resolver.resolve("email", "greeting", { name: "Juan" })
           expect(result).to eq("Hola Juan")

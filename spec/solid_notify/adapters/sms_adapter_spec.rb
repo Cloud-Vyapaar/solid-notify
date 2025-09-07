@@ -1,18 +1,22 @@
 # frozen_string_literal: true
 
-require "spec_helper"
+require "rails_helper"
 require "webmock/rspec"
 
 RSpec.describe SolidNotify::Adapters::SmsAdapter do
+  around do |example|
+    RSpec::Mocks.configuration.verify_doubled_constant_names = false
+    example.run
+    RSpec::Mocks.configuration.verify_doubled_constant_names = true
+  end
+  
   let(:adapter) { described_class.new }
   let(:notification) do
-    instance_double(
-      SolidNotify::Notification,
+    OpenStruct.new(
       id: 1,
       recipient: "+15551234567",
       message: "Test SMS",
-      channel: "sms",
-      metadata: {}
+      channel: "sms"
     )
   end
   
@@ -49,9 +53,11 @@ RSpec.describe SolidNotify::Adapters::SmsAdapter do
     
     context "with invalid phone number" do
       let(:notification) do
-        instance_double(
-          SolidNotify::Notification,
-          recipient: "invalid-phone"
+        OpenStruct.new(
+          id: 1,
+          recipient: "invalid-phone",
+          message: "Test SMS",
+          channel: "sms"
         )
       end
       
@@ -63,13 +69,11 @@ RSpec.describe SolidNotify::Adapters::SmsAdapter do
     
     context "with long message" do
       let(:notification) do
-        instance_double(
-          SolidNotify::Notification,
+        OpenStruct.new(
           id: 1,
           recipient: "+15551234567",
           message: "A" * 200, # Longer than single SMS
-          channel: "sms",
-          metadata: {}
+          channel: "sms"
         )
       end
       

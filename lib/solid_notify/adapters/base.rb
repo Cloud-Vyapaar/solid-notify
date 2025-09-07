@@ -49,9 +49,9 @@ module SolidNotify
       end
 
       def log_delivery(notification, success: true, error: nil, metadata: {})
-        Rails.logger.tagged("SolidNotify", self.class.name) do
+        SolidNotify::RailsCompat.logger.tagged("SolidNotify", self.class.name) do
           if success
-            Rails.logger.info({
+            SolidNotify::RailsCompat.logger.info({
               event: "notification_delivered",
               notification_id: notification.id,
               channel: notification.channel,
@@ -59,7 +59,7 @@ module SolidNotify
               metadata: metadata
             }.to_json)
           else
-            Rails.logger.error({
+            SolidNotify::RailsCompat.logger.error({
               event: "notification_failed",
               notification_id: notification.id,
               channel: notification.channel,
@@ -81,16 +81,16 @@ module SolidNotify
         context = OpenStruct.new(notification.template_data || {})
         context.instance_eval { erb.result(binding) }
       rescue => e
-        Rails.logger.error "Template rendering failed: #{e.message}"
+        SolidNotify::RailsCompat.logger.error "Template rendering failed: #{e.message}"
         notification.message
       end
 
       def find_template(notification)
         SolidNotify.configuration.template_paths.each do |base_path|
-          path = Rails.root.join(base_path, notification.channel, "#{notification.template}.erb")
+          path = SolidNotify::RailsCompat.root.join(base_path, notification.channel, "#{notification.template}.erb")
           return path if File.exist?(path)
           
-          path = Rails.root.join(base_path, notification.channel, "#{notification.template}.html.erb")
+          path = SolidNotify::RailsCompat.root.join(base_path, notification.channel, "#{notification.template}.html.erb")
           return path if File.exist?(path)
         end
         nil
@@ -115,12 +115,8 @@ module SolidNotify
         return false unless rate_limit_enabled?
 
         key = rate_limit_key(notification)
-        current_count = rate_limit_store.increment(key)
+        current_count = rate_limit_store.increment(key, 1, expires_in: rate_limit_window)
         
-        if current_count == 1
-          rate_limit_store.expire(key, rate_limit_window)
-        end
-
         current_count > rate_limit_threshold
       end
 

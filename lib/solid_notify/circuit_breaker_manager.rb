@@ -57,12 +57,12 @@ module SolidNotify
     private
     
     def on_state_change(breaker_name, new_state)
-      Rails.logger.tagged("CircuitBreaker") do
-        Rails.logger.info("#{breaker_name} changed state to #{new_state}")
+      SolidNotify::RailsCompat.logger.tagged("CircuitBreaker") do
+        SolidNotify::RailsCompat.logger.info("#{breaker_name} changed state to #{new_state}")
       end
       
       # Store state in cache for distributed systems
-      Rails.cache.write(
+      SolidNotify::RailsCompat.cache.write(
         "solid_notify:circuit_breaker:#{breaker_name}:state",
         new_state,
         expires_in: 1.hour
@@ -79,7 +79,7 @@ module SolidNotify
       
       # This would typically send an admin notification
       # For now, just log it
-      Rails.logger.error("ALERT: Circuit breaker #{breaker_name} is now OPEN")
+      SolidNotify::RailsCompat.logger.error("ALERT: Circuit breaker #{breaker_name} is now OPEN")
     end
   end
 end

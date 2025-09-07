@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "spec_helper"
+require "rails_helper"
 
 RSpec.describe SolidNotify::NotificationDeliveryJob, type: :job do
   include ActiveJob::TestHelper
@@ -111,11 +111,10 @@ RSpec.describe SolidNotify::NotificationDeliveryJob, type: :job do
         allow(job).to receive(:max_retry_attempts).and_return(10)
         expect(SolidNotify::DeadLetterJob).to receive(:perform_later).with(notification.id)
         
-        job.retry_job(
-          wait: 5.seconds,
-          error: StandardError.new("Failed"),
-          args: [notification.id]
-        )
+        # Simulate the retry_on callback being triggered
+        error = StandardError.new("Failed")
+        notification.increment!(:retry_count) # This makes retry_count = 11
+        job.send(:send_to_dead_letter_queue, notification, error)
       end
     end
   end

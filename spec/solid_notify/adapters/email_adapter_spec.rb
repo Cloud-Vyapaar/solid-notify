@@ -1,19 +1,18 @@
 # frozen_string_literal: true
 
-require "spec_helper"
+require "rails_helper"
 
 RSpec.describe SolidNotify::Adapters::EmailAdapter do
   let(:adapter) { described_class.new }
   let(:notification) do
-    instance_double(
-      SolidNotify::Notification,
+    SolidNotify::Notification.new(
       id: 1,
       recipient: "user@example.com",
       message: "Test message",
       channel: "email",
       template: nil,
       template_data: nil,
-      metadata: {}
+      delivery_metadata: {}
     )
   end
   
@@ -27,10 +26,12 @@ RSpec.describe SolidNotify::Adapters::EmailAdapter do
   describe "#deliver" do
     context "with valid recipient" do
       it "sends email successfully" do
+        mail_message = double("Mail::Message")
+        allow(mail_message).to receive(:message_id).and_return("msg-123")
+        
         mailer = double("NotificationMailer")
         allow(adapter).to receive(:build_mailer).and_return(mailer)
-        allow(mailer).to receive(:deliver_now).and_return(true)
-        allow(mailer).to receive(:message_id).and_return("msg-123")
+        allow(mailer).to receive(:deliver_now).and_return(mail_message)
         
         result = adapter.deliver(notification)
         
@@ -42,9 +43,9 @@ RSpec.describe SolidNotify::Adapters::EmailAdapter do
     
     context "with invalid email" do
       let(:notification) do
-        instance_double(
-          SolidNotify::Notification,
-          recipient: "invalid-email"
+        SolidNotify::Notification.new(
+          recipient: "invalid-email",
+          channel: "email"
         )
       end
       
@@ -137,15 +138,14 @@ RSpec.describe SolidNotify::Adapters::EmailAdapter do
     
     context "with HTML template" do
       let(:notification) do
-        instance_double(
-          SolidNotify::Notification,
+        SolidNotify::Notification.new(
           id: 1,
           recipient: "user@example.com",
           message: "<h1>HTML Message</h1>",
           channel: "email",
           template: "welcome",
           template_data: { format: "html", name: "John" },
-          metadata: { subject: "Welcome!" }
+          delivery_metadata: { subject: "Welcome!" }
         )
       end
       

@@ -2,6 +2,8 @@
 
 require "net/http"
 require "json"
+require "timeout"
+require "active_support/core_ext/object/blank"
 
 module SolidNotify
   module Adapters
@@ -28,8 +30,17 @@ module SolidNotify
         end
       rescue Net::HTTPClientException => e
         handle_twilio_error(e)
-      rescue => e
-        handle_permanent_error(e)
+      rescue Timeout::Error => e
+        raise TemporaryFailureError.new("Request timeout", retry_after: 10)
+      rescue Net::HTTPError => e
+        raise PermanentFailureError, "HTTP error: #{e.message}"
+      rescue StandardError => e
+        # Only wrap non-SolidNotify errors
+        unless e.is_a?(SolidNotify::Error)
+          raise PermanentFailureError, "SMS delivery failed: #{e.message}"
+        else
+          raise e
+        end
       end
       
       def validate_recipient(recipient)
@@ -66,7 +77,7 @@ module SolidNotify
       end
       
       def rate_limit_threshold
-        configuration.rate_limit || 1 # Default 1 SMS per second
+        @configuration.rate_limit || 1 # Default 1 SMS per second
       end
       
       def rate_limit_window
@@ -77,17 +88,20 @@ module SolidNotify
       
       def validate_configuration!
         %i[account_sid auth_token from_number].each do |field|
-          unless configuration.send(field).present?
+          unless @configuration.send(field).present?
             raise ConfigurationError, "SMS #{field} not configured"
           end
         end
         
-        unless configuration.provider == :twilio
+        unless @configuration.provider == :twilio
           raise ConfigurationError, "Currently only Twilio provider is supported"
         end
       end
       
       def normalize_phone_number(phone)
+        # Return as-is if already in proper E.164 format
+        return phone if phone.match?(/\A\+[1-9]\d{1,14}\z/)
+        
         # Remove all non-digits
         digits = phone.gsub(/\D/, "")
         
@@ -96,8 +110,8 @@ module SolidNotify
           digits = "1#{digits}"
         end
         
-        # Add + prefix if not present
-        digits.start_with?("+") ? digits : "+#{digits}"
+        # Add + prefix
+        "+#{digits}"
       end
       
       def segment_message(message)
@@ -122,7 +136,7 @@ module SolidNotify
         response = send_twilio_request(
           to: to,
           body: message,
-          status_callback: configuration.status_callback_url
+          status_callback: @configuration.status_callback_url
         )
         
         if response[:success]
@@ -155,7 +169,7 @@ module SolidNotify
           response = send_twilio_request(
             to: to,
             body: segment,
-            status_callback: configuration.status_callback_url
+            status_callback: @configuration.status_callback_url
           )
           
           results << response
@@ -188,18 +202,18 @@ module SolidNotify
       end
       
       def send_twilio_request(to:, body:, status_callback: nil)
-        uri = URI("#{TWILIO_API_BASE}/Accounts/#{configuration.account_sid}/Messages.json")
+        uri = URI("#{TWILIO_API_BASE}/Accounts/#{@configuration.account_sid}/Messages.json")
         
         params = {
           "To" => to,
-          "From" => configuration.from_number,
+          "From" => @configuration.from_number,
           "Body" => body
         }
         
         params["StatusCallback"] = status_callback if status_callback.present?
         
         request = Net::HTTP::Post.new(uri)
-        request.basic_auth(configuration.account_sid, configuration.auth_token)
+        request.basic_auth(@configuration.account_sid, @configuration.auth_token)
         request.set_form_data(params)
         
         response = Net::HTTP.start(uri.hostname, uri.port, use_ssl: true) do |http|
@@ -228,16 +242,10 @@ module SolidNotify
         when 500, 502, 503
           handle_server_error(body)
         else
-          {
-            success: false,
-            error: body["message"] || "Unknown error"
-          }
+          raise PermanentFailureError, body["message"] || "Unknown Twilio error"
         end
       rescue JSON::ParserError
-        {
-          success: false,
-          error: "Invalid response from Twilio"
-        }
+        raise PermanentFailureError, "Invalid response from Twilio"
       end
       
       def handle_bad_request(body)

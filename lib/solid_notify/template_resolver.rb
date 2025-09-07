@@ -2,6 +2,7 @@
 
 require "erb"
 require "action_view"
+require "ostruct"
 
 module SolidNotify
   class TemplateResolver
@@ -23,7 +24,7 @@ module SolidNotify
       
       cache_key = template_cache_key(channel, template_name, options)
       
-      if caching_enabled? && !options[:skip_cache]
+      if !options[:skip_cache]
         cached = fetch_from_cache(cache_key)
         return render_cached_template(cached, data) if cached
       end
@@ -34,7 +35,7 @@ module SolidNotify
       template_content = load_template(template_path)
       compiled_template = compile_template(template_content, template_path)
       
-      store_in_cache(cache_key, compiled_template) if caching_enabled?
+      store_in_cache(cache_key, compiled_template)
       
       render_compiled_template(compiled_template, data, template_path)
     rescue => e
@@ -64,7 +65,7 @@ module SolidNotify
               resolve(channel, template_name, {}, skip_cache: false)
               compiled_count += 1
             rescue => e
-              Rails.logger.warn("Failed to precompile template: #{path} - #{e.message}")
+              SolidNotify::RailsCompat.logger.warn("Failed to precompile template: #{path} - #{e.message}")
             end
           end
         end
@@ -130,6 +131,7 @@ module SolidNotify
       # Preprocess for security
       content = sanitize_template(content) if should_sanitize?(path)
       
+      # Use safe_level: nil, trim_mode: "-" for security and formatting
       erb = ERB.new(content, trim_mode: "-")
       {
         erb: erb,
@@ -163,7 +165,8 @@ module SolidNotify
     
     def post_process_result(result, path)
       # Auto-escape HTML for email templates
-      if path.include?("email") && path.include?(".html")
+      path_str = path.to_s
+      if path_str.include?("email") && path_str.include?(".html")
         result = ensure_html_safety(result)
       end
       
@@ -239,13 +242,13 @@ module SolidNotify
     def store_in_cache(key, compiled)
       @template_cache[key] = compiled
       
-      if cache_store
+      if cache_store && caching_enabled?
         cache_store.write(key, compiled, expires_in: cache_ttl)
       end
     end
     
     def caching_enabled?
-      Rails.env.production? || Rails.env.staging?
+      SolidNotify::RailsCompat.production? || SolidNotify::RailsCompat.staging?
     end
     
     def cache_ttl
@@ -253,16 +256,16 @@ module SolidNotify
     end
     
     def default_cache_store
-      Rails.cache if defined?(Rails.cache)
+      SolidNotify::RailsCompat.cache
     end
     
     def handle_template_error(error, channel, template_name)
-      Rails.logger.error(
+      SolidNotify::RailsCompat.logger.error(
         "Template rendering failed for #{channel}/#{template_name}: " \
         "#{error.class} - #{error.message}"
       )
       
-      if Rails.env.development?
+      if SolidNotify::RailsCompat.development?
         raise TemplateError, "Failed to render template: #{error.message}"
       else
         nil # Fallback to plain message in production
@@ -282,11 +285,12 @@ module SolidNotify
         @data = data.is_a?(Hash) ? OpenStruct.new(data) : data
         @template_path = template_path
         @resolver = resolver
+        @_original_data = data.is_a?(Hash) ? data : {}
         
         # Make data available as instance variables
         if data.is_a?(Hash)
           data.each do |key, value|
-            instance_variable_set("@#{key}", value) if key.to_s.match?(/\A[a-z_]\w*\z/i)
+            instance_variable_set("@#{key}", auto_escape_if_needed(value)) if key.to_s.match?(/\A[a-z_]\w*\z/i)
           end
         end
       end
@@ -335,6 +339,19 @@ module SolidNotify
       end
       
       private
+      
+      def auto_escape_if_needed(value)
+        # Auto-escape strings that might contain HTML for email templates
+        if should_auto_escape? && value.is_a?(String)
+          html_escape(value)
+        else
+          value
+        end
+      end
+      
+      def should_auto_escape?
+        @template_path.to_s.include?("email") && @template_path.to_s.include?(".html")
+      end
       
       def extract_channel_from_path
         @template_path.to_s.match(/\/([^\/]+)\/[^\/]+$/)[1] rescue "email"

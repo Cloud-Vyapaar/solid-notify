@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "spec_helper"
+require "rails_helper"
 
 RSpec.describe SolidNotify::DeadLetterJob, type: :job do
   include ActiveJob::TestHelper
@@ -27,7 +27,8 @@ RSpec.describe SolidNotify::DeadLetterJob, type: :job do
     end
     
     it "logs to dead letter storage" do
-      expect(Rails.logger).to receive(:error) do |message|
+      logger = SolidNotify::RailsCompat.logger
+      expect(logger).to receive(:error) do |message|
         parsed = JSON.parse(message)
         expect(parsed["event"]).to eq("dead_letter_notification")
         expect(parsed["notification_id"]).to eq(notification.id)
@@ -67,7 +68,9 @@ RSpec.describe SolidNotify::DeadLetterJob, type: :job do
       it "handles mailer errors gracefully" do
         allow(SolidNotify::AdminNotificationMailer).to receive(:dead_letter_notification).and_raise(StandardError)
         
-        expect(Rails.logger).to receive(:error).with(/Failed to notify administrators/)
+        logger = SolidNotify::RailsCompat.logger
+        allow(logger).to receive(:error) # Allow other error calls
+        expect(logger).to receive(:error).with(/Failed to notify administrators/)
         
         expect { job.perform(notification.id) }.not_to raise_error
       end
@@ -96,7 +99,8 @@ RSpec.describe SolidNotify::DeadLetterJob, type: :job do
     it "includes all necessary information in log" do
       logged_message = nil
       
-      allow(Rails.logger).to receive(:error) do |message|
+      logger = SolidNotify::RailsCompat.logger
+      allow(logger).to receive(:error) do |message|
         logged_message = JSON.parse(message)
       end
       

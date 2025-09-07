@@ -18,7 +18,7 @@ module SolidNotify
       else
         notification.update!(
           status: "retry_scheduled",
-          metadata: notification.metadata.merge(
+          delivery_metadata: notification.metadata.merge(
             last_error: error.message,
             last_error_at: Time.current,
             job_id: job.job_id
@@ -43,7 +43,7 @@ module SolidNotify
       
       notification.update!(
         status: "processing",
-        metadata: notification.metadata.merge(
+        delivery_metadata: notification.metadata.merge(
           processing_started_at: Time.current,
           attempt: notification.retry_count + 1
         )
@@ -69,10 +69,10 @@ module SolidNotify
 
     def custom_wait_time(executions)
       # Exponential backoff with jitter
-      # Base: 2^executions seconds, max 1 hour, with 20% jitter
-      base_wait = [2**(executions - 1), 3600].min
-      jitter = base_wait * (0.8 + rand * 0.4) # ±20% jitter
-      jitter.seconds
+      # Base: 2^executions seconds, with 20% jitter, max 1 hour
+      base_wait = 2**(executions - 1)
+      jitter = base_wait * (0.9 + rand * 0.2) # +10% to +30% jitter to maintain exponential growth
+      [jitter, 3600].min.seconds
     end
 
     def max_retry_attempts
@@ -87,14 +87,14 @@ module SolidNotify
 
     def circuit_breaker_open?(channel)
       key = "solid_notify:circuit_breaker:#{channel}"
-      failures = Rails.cache.read(key) || 0
+      failures = SolidNotify::RailsCompat.cache.read(key) || 0
       failures >= SolidNotify.configuration.circuit_breaker_threshold
     end
 
     def reschedule_for_circuit_breaker(notification)
       notification.update!(
         status: "circuit_breaker_open",
-        metadata: notification.metadata.merge(
+        delivery_metadata: notification.metadata.merge(
           circuit_breaker_opened_at: Time.current
         )
       )
@@ -105,12 +105,12 @@ module SolidNotify
 
     def record_provider_failure(channel)
       key = "solid_notify:circuit_breaker:#{channel}"
-      failures = Rails.cache.read(key) || 0
-      Rails.cache.write(key, failures + 1, expires_in: 5.minutes)
+      failures = SolidNotify::RailsCompat.cache.read(key) || 0
+      SolidNotify::RailsCompat.cache.write(key, failures + 1, expires_in: 5.minutes)
     end
 
     def reset_circuit_breaker(channel)
-      Rails.cache.delete("solid_notify:circuit_breaker:#{channel}")
+      SolidNotify::RailsCompat.cache.delete("solid_notify:circuit_breaker:#{channel}")
     end
 
     def send_to_dead_letter_queue(notification, error)
@@ -183,7 +183,7 @@ module SolidNotify
       when :partial
         notification.update!(
           status: "partially_delivered",
-          metadata: notification.metadata.merge(result[:metadata] || {})
+          delivery_metadata: notification.metadata.merge(result[:metadata] || {})
         )
       end
     end
@@ -194,14 +194,14 @@ module SolidNotify
       notification.update!(
         status: "failed",
         error_message: error.message,
-        metadata: notification.metadata.merge(
+        delivery_metadata: notification.metadata.merge(
           error_class: error.class.name,
           failed_at: Time.current,
           backtrace: error.backtrace&.first(5)
         )
       )
       
-      Rails.logger.error(
+      SolidNotify::RailsCompat.logger.error(
         "SolidNotify delivery failed for notification #{notification.id}: " \
         "#{error.class} - #{error.message}"
       )
@@ -212,7 +212,7 @@ module SolidNotify
       
       notification.update!(
         status: "rate_limited",
-        metadata: notification.metadata.merge(
+        delivery_metadata: notification.metadata.merge(
           rate_limited_at: Time.current,
           retry_after: wait_time
         )
@@ -220,7 +220,7 @@ module SolidNotify
       
       self.class.set(wait: wait_time).perform_later(notification.id)
       
-      Rails.logger.info(
+      SolidNotify::RailsCompat.logger.info(
         "Rate limited for notification #{notification.id}, " \
         "retrying after #{wait_time} seconds"
       )
@@ -230,7 +230,7 @@ module SolidNotify
       notification.update!(
         status: "temporary_failure",
         error_message: error.message,
-        metadata: notification.metadata.merge(
+        delivery_metadata: notification.metadata.merge(
           temporary_failure_at: Time.current
         )
       )

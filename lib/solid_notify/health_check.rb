@@ -51,8 +51,8 @@ module SolidNotify
       
       # Redis/Cache connectivity
       register(:cache) do
-        Rails.cache.read("health_check_test")
-        Rails.cache.write("health_check_test", Time.current, expires_in: 1.minute)
+        SolidNotify::RailsCompat.cache.read("health_check_test")
+        SolidNotify::RailsCompat.cache.write("health_check_test", Time.current, expires_in: 1.minute)
         { status: :healthy, message: "Cache is operational" }
       rescue => e
         { status: :unhealthy, message: "Cache failed: #{e.message}" }

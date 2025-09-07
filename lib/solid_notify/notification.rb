@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
+require "securerandom"
+
 module SolidNotify
   class Notification < ActiveRecord::Base
     self.table_name = "solid_notifications"
 
     CHANNELS = %w[email sms telegram whatsapp].freeze
-    STATUSES = %w[pending processing delivered failed cancelled].freeze
+    STATUSES = %w[pending processing delivered failed cancelled dead_letter rate_limited circuit_breaker_open temporary_failure retry_scheduled partially_delivered].freeze
 
     validates :recipient, presence: true
     validates :channel, presence: true, inclusion: { in: CHANNELS }
@@ -35,32 +37,45 @@ module SolidNotify
       status == "pending"
     end
 
-    def mark_as_delivered!(external_id: nil, metadata: {})
-      update!(
+    def metadata
+      delivery_metadata || {}
+    end
+
+    def metadata=(value)
+      self.delivery_metadata = value
+    end
+
+    def mark_as_delivered!(external_id: nil, metadata: {}, delivered_at: nil)
+      attributes = {
         status: "delivered",
-        delivered_at: Time.current,
         external_id: external_id,
-        delivery_metadata: delivery_metadata.merge(metadata)
-      )
+        delivery_metadata: (delivery_metadata || {}).merge(metadata)
+      }
+      # Add delivered_at to attributes if column exists
+      attributes[:delivered_at] = delivered_at || Time.current if respond_to?(:delivered_at=)
+      update!(attributes)
     end
 
     def mark_as_failed!(error_message:, metadata: {})
       increment(:retry_count)
       
       if retry_count >= max_retries
-        update!(
+        attributes = {
           status: "failed",
-          failed_at: Time.current,
           error_message: error_message,
-          delivery_metadata: delivery_metadata.merge(metadata)
-        )
+          delivery_metadata: (delivery_metadata || {}).merge(metadata)
+        }
+        # Add failed_at to attributes if column exists
+        attributes[:failed_at] = Time.current if respond_to?(:failed_at=)
+        update!(attributes)
       else
-        update!(
+        attributes = {
           status: "pending",
           error_message: error_message,
-          delivery_metadata: delivery_metadata.merge(metadata),
+          delivery_metadata: (delivery_metadata || {}).merge(metadata),
           retry_count: retry_count
-        )
+        }
+        update!(attributes)
       end
     end
 

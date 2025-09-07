@@ -15,8 +15,6 @@ module SolidNotify
   
   class TemplateError < Error; end
   
-  class RateLimitError < Error; end
-  
   class WebhookError < Error; end
   
   class AuthenticationError < Error; end
