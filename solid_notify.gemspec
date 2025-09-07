@@ -5,12 +5,12 @@ require_relative "lib/solid_notify/version"
 Gem::Specification.new do |spec|
   spec.name = "solid_notify"
   spec.version = SolidNotify::VERSION
-  spec.authors = ["Your Name"]
-  spec.email = ["your.email@example.com"]
+  spec.authors = ["Ritvik"]
+  spec.email = ["ritvik@example.com"]
 
   spec.summary = "Multi-channel notification system for Rails"
   spec.description = "A robust notification system supporting Email, SMS, Telegram, and WhatsApp channels with retry logic and template support"
-  spec.homepage = "https://github.com/yourusername/solid_notify"
+  spec.homepage = "https://github.com/ritvik/solid-notify"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 2.7.0"
 

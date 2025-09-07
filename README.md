@@ -1,6 +1,12 @@
 # SolidNotify
 
+[![Gem Version](https://badge.fury.io/rb/solid_notify.svg)](https://badge.fury.io/rb/solid_notify)
+[![Ruby](https://img.shields.io/badge/Ruby-%3E%3D%202.7.0-red)](https://www.ruby-lang.org)
+[![Rails](https://img.shields.io/badge/Rails-%3E%3D%206.1-red)](https://rubyonrails.org)
+
 A robust, multi-channel notification system for Rails applications. SolidNotify provides a unified interface for sending notifications through Email, SMS, Telegram, and WhatsApp with built-in retry logic, template support, and delivery tracking.
+
+**Current Version**: 0.5.0
 
 ## Features
 
@@ -16,28 +22,272 @@ A robust, multi-channel notification system for Rails applications. SolidNotify 
 - 💀 **Dead Letter Queue**: Failed notification handling and recovery
 - ⏱️ **Smart Retries**: Customizable retry strategies per channel
 
+## Requirements
+
+- Ruby >= 2.7.0
+- Rails >= 6.1
+- ActiveRecord, ActiveJob, ActionMailer (included with Rails)
+
 ## Installation
 
-Add this line to your application's Gemfile:
+### Step 1: Add the gem to your Gemfile
 
 ```ruby
-gem 'solid_notify'
+# Basic installation (email support only)
+gem 'solid_notify', '~> 0.5.0'
+
+# With SMS support (Twilio)
+gem 'solid_notify', '~> 0.5.0'
+gem 'twilio-ruby', '~> 6.0'  # Required for SMS/WhatsApp via Twilio
+
+# With Telegram support
+gem 'solid_notify', '~> 0.5.0'
+gem 'telegram-bot-ruby', '~> 1.0'  # Required for Telegram
+
+# With WhatsApp Business API support
+gem 'solid_notify', '~> 0.5.0'
+gem 'faraday', '~> 2.0'  # Required for generic WhatsApp Business API
+
+# Full installation (all channels)
+gem 'solid_notify', '~> 0.5.0'
+gem 'twilio-ruby', '~> 6.0'
+gem 'telegram-bot-ruby', '~> 1.0'
+gem 'faraday', '~> 2.0'
 ```
 
-And then execute:
+### Step 2: Install dependencies
 
 ```bash
 $ bundle install
 ```
 
-Run the installation generator:
+### Step 3: Run the installation generator
 
 ```bash
 $ rails generate solid_notify:install
+```
+
+This will:
+- Create a migration file in `db/migrate/`
+- Create an initializer at `config/initializers/solid_notify.rb`
+- Mount the engine routes in `config/routes.rb`
+- Display setup instructions
+
+### Step 4: Run migrations
+
+```bash
 $ rails db:migrate
 ```
 
+This creates the `solid_notifications` table with proper indexes for performance.
+
+## Architecture
+
+SolidNotify is a **Rails Engine** that integrates seamlessly with your Rails application:
+
+- **Database**: Uses your app's database via ActiveRecord (adds `solid_notifications` table)
+- **Jobs**: Integrates with your app's ActiveJob configuration
+- **Routes**: Mounts at `/solid_notify` for webhook endpoints
+- **Controllers**: Provides webhook controllers at `app/controllers/solid_notify/webhooks/`
+- **Mailers**: Uses your app's ActionMailer configuration
+- **Credentials**: Auto-loads from Rails credentials if configured
+
+## Quick Start
+
+Minimal setup to get started:
+
+```ruby
+# config/initializers/solid_notify.rb
+SolidNotify.configure do |config|
+  # Email only requires from_address
+  config.adapters.email.from_address = "noreply@yourapp.com"
+end
+
+# Send your first notification
+SolidNotify.notify(
+  recipient: "user@example.com",
+  message: "Welcome to our app!",
+  via: :email
+)
+```
+
+## Rails Integration Best Practices
+
+### 1. User Model Integration
+
+```ruby
+# app/models/user.rb
+class User < ApplicationRecord
+  # Store notification preferences
+  serialize :notification_preferences, Hash
+  
+  def notify(message, via: preferred_channel, **options)
+    SolidNotify.notify(
+      recipient: notification_recipient(via),
+      message: message,
+      via: via,
+      **options
+    )
+  end
+  
+  private
+  
+  def notification_recipient(channel)
+    case channel
+    when :email then email
+    when :sms then phone_number
+    when :telegram then telegram_chat_id
+    when :whatsapp then whatsapp_number
+    end
+  end
+  
+  def preferred_channel
+    notification_preferences[:channel] || :email
+  end
+end
+```
+
+### 2. ActiveRecord Callbacks
+
+```ruby
+# app/models/order.rb
+class Order < ApplicationRecord
+  after_create :send_confirmation
+  after_update :send_status_update, if: :status_changed?
+  
+  private
+  
+  def send_confirmation
+    SolidNotify.notify(
+      recipient: user.email,
+      via: :email,
+      template: "order_confirmation",
+      template_data: {
+        order_number: number,
+        total: total,
+        items: line_items.map(&:name)
+      }
+    )
+  end
+  
+  def send_status_update
+    SolidNotify.notify(
+      recipient: user.phone_number,
+      via: :sms,
+      message: "Order ##{number} is now #{status}"
+    )
+  end
+end
+```
+
+### 3. Background Job Integration
+
+```ruby
+# config/application.rb
+config.active_job.queue_adapter = :sidekiq
+
+# config/sidekiq.yml
+:queues:
+  - default
+  - notifications
+  - mailers
+```
+
+### 4. Environment-Specific Configuration
+
+```ruby
+# config/initializers/solid_notify.rb
+SolidNotify.configure do |config|
+  if Rails.env.production?
+    # Production settings from credentials
+    config.adapters.email.from_address = Rails.application.credentials.dig(:solid_notify, :email, :from_address)
+  elsif Rails.env.staging?
+    # Staging with test recipients
+    config.test_mode = true
+    config.test_recipients = ["staging@yourapp.com"]
+  else
+    # Development - log only
+    config.delivery_method = :log
+  end
+end
+```
+
+### 5. Testing in Rails Apps
+
+```ruby
+# spec/rails_helper.rb
+require 'solid_notify/test_helper'
+
+RSpec.configure do |config|
+  config.include SolidNotify::TestHelper, type: :model
+  config.include SolidNotify::TestHelper, type: :request
+  
+  config.before(:each) do
+    # Clear notification queue between tests
+    SolidNotify::Notification.destroy_all
+  end
+end
+
+# spec/models/user_spec.rb
+RSpec.describe User, type: :model do
+  it "sends welcome notification on creation" do
+    expect {
+      User.create!(email: "test@example.com")
+    }.to change { SolidNotify::Notification.count }.by(1)
+    
+    notification = SolidNotify::Notification.last
+    expect(notification.channel).to eq("email")
+    expect(notification.recipient).to eq("test@example.com")
+  end
+end
+```
+
 ## Configuration
+
+### Method 1: Using Rails Credentials (Recommended)
+
+First, edit your credentials:
+
+```bash
+$ rails credentials:edit
+```
+
+Add this structure to your credentials file:
+
+```yaml
+# config/credentials.yml.enc
+solid_notify:
+  email:
+    from_address: "notifications@yourapp.com"
+    smtp_settings:
+      address: "smtp.gmail.com"
+      port: 587
+      user_name: "your_email@gmail.com"
+      password: "your_app_password"
+      authentication: "plain"
+      enable_starttls_auto: true
+  sms:
+    account_sid: "YOUR_TWILIO_ACCOUNT_SID"
+    auth_token: "YOUR_TWILIO_AUTH_TOKEN"
+    from_number: "+15551234567"
+  telegram:
+    bot_token: "YOUR_TELEGRAM_BOT_TOKEN"
+  whatsapp:
+    api_key: "YOUR_WHATSAPP_API_KEY"
+    from_number: "+15551234567"
+
+# Alternative credential paths also work:
+twilio:
+  account_sid: "YOUR_TWILIO_ACCOUNT_SID"
+  auth_token: "YOUR_TWILIO_AUTH_TOKEN"
+  phone_number: "+15551234567"
+telegram:
+  bot_token: "YOUR_TELEGRAM_BOT_TOKEN"
+```
+
+The Rails Engine will automatically load these credentials on startup.
+
+### Method 2: Using Initializer
 
 Configure SolidNotify in `config/initializers/solid_notify.rb`:
 
@@ -62,24 +312,27 @@ SolidNotify.configure do |config|
   config.adapters.email.smtp_settings = {
     address: "smtp.gmail.com",
     port: 587,
-    # ... other SMTP settings
+    user_name: ENV["SMTP_USERNAME"],
+    password: ENV["SMTP_PASSWORD"],
+    authentication: "plain",
+    enable_starttls_auto: true
   }
   config.adapters.email.retry_strategy.max_retries = 3
   config.adapters.email.retry_strategy.backoff = :exponential
   
   # SMS settings (Twilio) with retry strategy
-  config.adapters.sms.account_sid = Rails.application.credentials.twilio[:account_sid]
-  config.adapters.sms.auth_token = Rails.application.credentials.twilio[:auth_token]
-  config.adapters.sms.from_number = "+1234567890"
+  config.adapters.sms.account_sid = Rails.application.credentials.dig(:solid_notify, :sms, :account_sid)
+  config.adapters.sms.auth_token = Rails.application.credentials.dig(:solid_notify, :sms, :auth_token)
+  config.adapters.sms.from_number = Rails.application.credentials.dig(:solid_notify, :sms, :from_number)
   config.adapters.sms.retry_strategy.max_retries = 5
   config.adapters.sms.retry_strategy.backoff = :exponential_with_jitter
   
   # Telegram settings
-  config.adapters.telegram.bot_token = Rails.application.credentials.telegram[:bot_token]
+  config.adapters.telegram.bot_token = Rails.application.credentials.dig(:solid_notify, :telegram, :bot_token)
   
   # WhatsApp settings
-  config.adapters.whatsapp.api_key = Rails.application.credentials.whatsapp[:api_key]
-  config.adapters.whatsapp.from_number = "+1234567890"
+  config.adapters.whatsapp.api_key = Rails.application.credentials.dig(:solid_notify, :whatsapp, :api_key)
+  config.adapters.whatsapp.from_number = Rails.application.credentials.dig(:solid_notify, :whatsapp, :from_number)
 end
 ```
 
@@ -474,24 +727,209 @@ end
 
 ## Error Handling
 
-SolidNotify provides specific error classes:
+### Exception Types
+
+SolidNotify provides specific error classes for different failure scenarios:
 
 ```ruby
 begin
-  SolidNotify.notify(...)
+  notification = SolidNotify.notify(
+    recipient: "user@example.com",
+    message: "Important notification",
+    via: :email
+  )
+  
+  # Check delivery status
+  if notification.delivered?
+    Rails.logger.info "Notification sent successfully: #{notification.external_id}"
+  end
+  
 rescue SolidNotify::ValidationError => e
-  # Handle validation errors
-rescue SolidNotify::DeliveryError => e
-  # Handle delivery failures
+  # Handle validation errors (invalid recipient, missing required fields)
+  Rails.logger.error "Invalid notification: #{e.message}"
+  # Log to error tracking service
+  Rollbar.error(e, recipient: recipient)
+  
 rescue SolidNotify::RateLimitError => e
-  # Handle rate limiting
-  retry_after = e.retry_after # Get retry delay
+  # Handle rate limiting with retry
+  Rails.logger.warn "Rate limited, retrying after #{e.retry_after} seconds"
+  # Schedule retry
+  NotificationWorker.perform_in(e.retry_after.seconds, params)
+  
 rescue SolidNotify::CircuitOpenError => e
   # Circuit breaker is open for this channel
+  Rails.logger.error "Circuit breaker open for #{e.channel}"
+  # Try alternative channel
+  SolidNotify.notify(recipient: recipient, message: message, via: :sms)
+  
 rescue SolidNotify::TemporaryFailureError => e
-  # Temporary failure, will be retried
+  # Temporary failure, will be automatically retried by the gem
+  Rails.logger.warn "Temporary failure: #{e.message}"
+  # Optionally notify ops team if critical
+  notify_ops_team if critical_notification?
+  
 rescue SolidNotify::PermanentFailureError => e
   # Permanent failure, won't be retried
+  Rails.logger.error "Permanent failure: #{e.message}"
+  # Mark user as unreachable
+  user.update(notification_status: :unreachable)
+  # Notify through alternative means
+  send_fallback_notification(user)
+  
+rescue SolidNotify::DeliveryError => e
+  # Generic delivery failure
+  Rails.logger.error "Delivery failed: #{e.message}"
+  # Store failure for analysis
+  FailedNotification.create(
+    recipient: recipient,
+    error: e.message,
+    channel: via
+  )
+end
+```
+
+### Handling Multiple Channels with Fallback
+
+```ruby
+class NotificationService
+  CHANNEL_PRIORITY = [:email, :sms, :telegram, :whatsapp]
+  
+  def send_with_fallback(recipient, message, metadata = {})
+    last_error = nil
+    
+    CHANNEL_PRIORITY.each do |channel|
+      begin
+        # Skip if channel not configured for recipient
+        next unless recipient_has_channel?(recipient, channel)
+        
+        notification = SolidNotify.notify(
+          recipient: get_recipient_for_channel(recipient, channel),
+          message: message,
+          via: channel,
+          metadata: metadata
+        )
+        
+        # Success - log and return
+        Rails.logger.info "Sent via #{channel}: #{notification.id}"
+        return notification
+        
+      rescue SolidNotify::CircuitOpenError => e
+        Rails.logger.warn "#{channel} circuit open, trying next channel"
+        last_error = e
+        next
+        
+      rescue SolidNotify::ValidationError => e
+        Rails.logger.warn "Invalid #{channel} recipient: #{e.message}"
+        last_error = e
+        next
+        
+      rescue StandardError => e
+        Rails.logger.error "Failed to send via #{channel}: #{e.message}"
+        last_error = e
+        next
+      end
+    end
+    
+    # All channels failed
+    raise last_error || SolidNotify::DeliveryError.new("All channels failed")
+  end
+  
+  private
+  
+  def recipient_has_channel?(recipient, channel)
+    case channel
+    when :email then recipient.email.present?
+    when :sms then recipient.phone.present?
+    when :telegram then recipient.telegram_id.present?
+    when :whatsapp then recipient.whatsapp_number.present?
+    end
+  end
+  
+  def get_recipient_for_channel(recipient, channel)
+    case channel
+    when :email then recipient.email
+    when :sms then recipient.phone
+    when :telegram then recipient.telegram_id
+    when :whatsapp then recipient.whatsapp_number
+    end
+  end
+end
+```
+
+### Retry with Exponential Backoff
+
+```ruby
+class RobustNotificationJob < ApplicationJob
+  retry_on SolidNotify::TemporaryFailureError, wait: :exponentially_longer, attempts: 5
+  retry_on SolidNotify::RateLimitError, wait: ->(executions) { executions ** 2 }
+  
+  discard_on SolidNotify::PermanentFailureError do |job, error|
+    Rails.logger.error "Discarding notification: #{error.message}"
+  end
+  
+  def perform(recipient, message, channel)
+    SolidNotify.notify(
+      recipient: recipient,
+      message: message,
+      via: channel
+    )
+  rescue SolidNotify::CircuitOpenError => e
+    # Try alternative channel
+    alternative = find_alternative_channel(channel)
+    if alternative
+      SolidNotify.notify(
+        recipient: recipient,
+        message: message,
+        via: alternative
+      )
+    else
+      raise e
+    end
+  end
+  
+  private
+  
+  def find_alternative_channel(failed_channel)
+    alternatives = {
+      email: :sms,
+      sms: :email,
+      telegram: :whatsapp,
+      whatsapp: :telegram
+    }
+    alternatives[failed_channel.to_sym]
+  end
+end
+```
+
+### Monitoring Failed Notifications
+
+```ruby
+# Track and analyze failures
+class NotificationMonitor
+  def self.check_failures
+    failed = SolidNotify::Notification
+      .where(status: 'failed')
+      .where('created_at > ?', 1.hour.ago)
+      .group(:channel, :error_message)
+      .count
+    
+    failed.each do |(channel, error), count|
+      if count > 10
+        # Alert ops team
+        OpsMailer.high_failure_rate(channel, error, count).deliver_later
+        
+        # Check if circuit breaker should be opened manually
+        if should_open_circuit?(channel, error, count)
+          SolidNotify::CircuitBreakerManager.instance.open(channel)
+        end
+      end
+    end
+  end
+  
+  def self.should_open_circuit?(channel, error, count)
+    # Custom logic to determine if circuit should be opened
+    count > 50 || error.include?("Authentication failed")
+  end
 end
 ```
 
@@ -855,13 +1293,241 @@ class SolidNotifyDashboard
 end
 ```
 
+## Troubleshooting
+
+### Common Issues and Solutions
+
+#### 1. LoadError: cannot load such file -- twilio-ruby
+
+**Problem**: Trying to use SMS/WhatsApp without the required gem.
+
+**Solution**: Add the required gem to your Gemfile:
+```ruby
+gem 'twilio-ruby', '~> 6.0'
+```
+
+#### 2. Notifications not being sent
+
+**Problem**: Notifications are created but not delivered.
+
+**Solution**: Check that your background job processor is running:
+```bash
+# For Sidekiq
+bundle exec sidekiq -q notifications
+
+# For Delayed Job
+rails jobs:work
+
+# Check job queue depth
+rails console
+> ActiveJob::Base.queue_adapter.enqueued_jobs.count
+```
+
+#### 3. Circuit breaker is open
+
+**Problem**: Getting `SolidNotify::CircuitOpenError` exceptions.
+
+**Solution**: The circuit breaker has opened due to repeated failures. Check and fix the underlying issue, then reset:
+```ruby
+# Check circuit breaker status
+SolidNotify::CircuitBreakerManager.instance.status
+
+# Reset a specific channel
+SolidNotify::CircuitBreakerManager.instance.reset("email")
+
+# Reset all circuit breakers
+SolidNotify::CircuitBreakerManager.instance.reset_all
+```
+
+#### 4. Credentials not loading
+
+**Problem**: Getting nil values for credentials even though they're set.
+
+**Solution**: Ensure credentials are properly encrypted and accessible:
+```bash
+# Check if credentials are accessible
+rails console
+> Rails.application.credentials.solid_notify
+# Should return your configuration, not nil
+
+# If nil, re-edit credentials with proper master key
+EDITOR=vim rails credentials:edit
+```
+
+#### 5. Webhook signature verification failing
+
+**Problem**: Webhooks are rejected with 401 Unauthorized.
+
+**Solution**: 
+1. Check webhook URLs are correctly configured with your provider
+2. Ensure signature verification settings match:
+```ruby
+# In initializer
+config.webhook_security.verify_signature = true  # or false to disable
+```
+
+#### 6. Migration fails with duplicate index
+
+**Problem**: Migration fails saying index already exists.
+
+**Solution**: You may have run the generator multiple times. Check existing migrations:
+```bash
+# Check for duplicate migrations
+ls db/migrate/*solid_notifications*
+
+# If duplicates exist, remove the newer one
+rm db/migrate/[newer_timestamp]_create_solid_notifications.rb
+
+# Rollback if needed
+rails db:rollback STEP=1
+```
+
+#### 7. Templates not found
+
+**Problem**: Getting template not found errors.
+
+**Solution**: Ensure templates are in the correct location:
+```bash
+# Generate a template
+rails generate solid_notify:template email welcome
+
+# Check template location
+ls app/views/solid_notify/email/welcome.*
+```
+
+#### 8. Rate limiting errors
+
+**Problem**: Getting `SolidNotify::RateLimitError`.
+
+**Solution**: You're hitting rate limits. Options:
+1. Reduce sending rate
+2. Adjust rate limits in config:
+```ruby
+config.rate_limits.per_recipient = 100  # per day
+config.rate_limits.per_hour = 1000
+```
+3. Implement exponential backoff in your application
+
+### Debugging Tips
+
+#### Enable verbose logging
+```ruby
+# In initializer
+SolidNotify.configure do |config|
+  config.log_level = :debug
+end
+
+# Or in Rails console
+SolidNotify.configuration.log_level = :debug
+```
+
+#### Check notification status
+```ruby
+# Find recent notifications
+notifications = SolidNotify::Notification.order(created_at: :desc).limit(10)
+
+# Check specific notification
+notification = SolidNotify::Notification.find(123)
+puts notification.status
+puts notification.error_message
+puts notification.delivery_metadata
+```
+
+#### Test adapters directly
+```ruby
+# Test email adapter
+adapter = SolidNotify::Adapters::EmailAdapter.new
+result = adapter.deliver(notification)
+
+# Check adapter configuration
+SolidNotify.configuration.adapters.email.inspect
+```
+
+#### Monitor job queues
+```ruby
+# Check pending jobs
+ActiveJob::Base.queue_adapter.enqueued_jobs
+
+# Check failed jobs (depends on your job backend)
+# For Sidekiq:
+require 'sidekiq/api'
+Sidekiq::RetrySet.new.size
+Sidekiq::DeadSet.new.size
+```
+
+### Getting Help
+
+If you encounter issues not covered here:
+
+1. Check the [GitHub Issues](https://github.com/ritvik/solid-notify/issues)
+2. Enable debug logging and check logs
+3. Create a minimal reproduction case
+4. Open a new issue with details
+
 ## Development
 
-After checking out the repo, run `bin/setup` to install dependencies. Then, run `rake spec` to run the tests.
+### Running Tests
+
+Using Docker (recommended):
+```bash
+# Build test container
+docker build -t solid-notify-test .
+
+# Run all tests
+docker run --rm solid-notify-test
+
+# Run specific tests
+docker run --rm solid-notify-test bundle exec rspec spec/solid_notify/notification_spec.rb
+```
+
+Without Docker:
+```bash
+# Install dependencies
+bundle install
+
+# Setup test database
+cd spec/dummy
+rails db:create db:migrate RAILS_ENV=test
+cd ../..
+
+# Run tests
+bundle exec rspec
+```
+
+### Development Setup
+
+After checking out the repo:
+```bash
+# Install dependencies
+bin/setup
+
+# Run tests
+rake spec
+
+# Run linter
+bundle exec rubocop
+
+# Build gem locally
+gem build solid_notify.gemspec
+
+# Install locally for testing
+gem install ./solid_notify-0.5.0.gem
+```
 
 ## Contributing
 
-Bug reports and pull requests are welcome on GitHub at https://github.com/yourusername/solid_notify.
+Bug reports and pull requests are welcome on GitHub at https://github.com/ritvik/solid-notify.
+
+### Contributing Guidelines
+
+1. Fork the repository
+2. Create your feature branch (`git checkout -b feature/my-new-feature`)
+3. Write tests for your changes
+4. Ensure all tests pass (`bundle exec rspec`)
+5. Check code style (`bundle exec rubocop`)
+6. Commit your changes (`git commit -am 'Add new feature'`)
+7. Push to the branch (`git push origin feature/my-new-feature`)
+8. Create a Pull Request
 
 ## License
 
